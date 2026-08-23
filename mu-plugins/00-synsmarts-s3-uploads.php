@@ -3,12 +3,13 @@
  * Plugin Name: synsmarts S3-Uploads loader (platform)
  * License: GPL-2.0-or-later
  * Description: Platform-forced S3-Uploads (ADR-0012). Offloads wp-content/uploads
- *   to the per-tenant -media bucket via IRSA, with no activation step and
- *   regardless of customer wp-content. Loaded as a must-use plugin; the base
- *   image (images/wordpress/Dockerfile) installs S3-Uploads at the platform path
- *   below, and builds/strategies/wordpress.py copies this file into the built
- *   image's wp-content/mu-plugins/. Constants come from the chart-set env
- *   (renderer/helm_values.py -> charts/wordpress rollout S3_UPLOADS_* env).
+ *   to this site's private media bucket using the pod's own IAM identity,
+ *   with no activation step and regardless of what wp-content contains.
+ *   Loaded as a must-use plugin: the platform base image installs S3-Uploads
+ *   at the path below, and the platform build places this file in the built
+ *   site image's wp-content/mu-plugins/. The bucket, region, and public URL
+ *   come from environment variables the platform sets on the site's pods;
+ *   the credential and ACL constants are fixed by this loader.
  *
  * Source-verified (github.com/humanmade/S3-Uploads s3-uploads.php +
  * inc/namespace.php, 2026-06-30): the plugin entry hooks S3_Uploads\init on
@@ -20,8 +21,8 @@
  * Do NOT define S3_UPLOADS_AUTOENABLE here.
  */
 
-// Engage only when the platform has provisioned a media bucket for this tenant
-// (the renderer leaves S3_UPLOADS_BUCKET empty until -media is granted).
+// Engage only when the platform has provisioned this site's media bucket
+// (S3_UPLOADS_BUCKET stays empty until it has).
 $synsmarts_s3_bucket = getenv( 'S3_UPLOADS_BUCKET' );
 if ( is_string( $synsmarts_s3_bucket ) && '' !== $synsmarts_s3_bucket ) {
 
@@ -39,14 +40,15 @@ if ( is_string( $synsmarts_s3_bucket ) && '' !== $synsmarts_s3_bucket ) {
 		);
 	}
 
-	// IRSA: use the AWS SDK default credential chain (web-identity token from the
-	// annotated service account, ADR-0093), never static keys.
+	// Credentials come from the AWS SDK default chain — the pod's own IAM role
+	// via a web-identity token — never static access keys (ADR-0093).
 	if ( ! defined( 'S3_UPLOADS_USE_INSTANCE_PROFILE' ) ) {
 		define( 'S3_UPLOADS_USE_INSTANCE_PROFILE', true );
 	}
 
-	// Tenant buckets are BucketOwnerEnforced (ADR-0012): public-read/private
-	// writes fail, while public serving is controlled by bucket policy and CDN.
+	// Media buckets are BucketOwnerEnforced (ADR-0012): per-object ACLs like
+	// public-read are rejected; public serving is controlled by bucket policy
+	// and the CDN instead.
 	if ( ! defined( 'S3_UPLOADS_OBJECT_ACL' ) ) {
 		define( 'S3_UPLOADS_OBJECT_ACL', 'bucket-owner-full-control' );
 	} elseif ( 'bucket-owner-full-control' !== S3_UPLOADS_OBJECT_ACL ) {
@@ -85,12 +87,15 @@ if ( is_string( $synsmarts_s3_bucket ) && '' !== $synsmarts_s3_bucket ) {
 	}
 }
 
-// Immutable-image hardening (ADR-0005, wordpress-security guide §55): in the
-// image-served production model, dashboard plugin/theme installs, updates, and
-// the file editor are disabled — code changes go shell -> preview -> deploy.
-// Gated on an env flag so the per-tenant PREVIEW environment (which serves the
-// live workspace and MUST allow edits) leaves it unset. The prod Rollout sets
-// SYNSMARTS_DISALLOW_FILE_MODS=true (wired in the Slice C chart rework).
+// Immutable-image hardening (ADR-0005): image-served php-fpm pods run an
+// immutable image, so dashboard plugin/theme installs, updates, and the
+// file editor are disabled there — anything installed that way would vanish
+// on the next deploy; code changes go through the workspace and a deploy.
+// The platform sets SYNSMARTS_DISALLOW_FILE_MODS=true on exactly those
+// image-served containers; workspace-mounted workloads (cron, shell,
+// legacy workspace-served sites) leave it unset so installs there keep
+// working. define-if-not-defined on purpose: a site's own wp-config.php
+// definition wins over this default.
 if ( filter_var( getenv( 'SYNSMARTS_DISALLOW_FILE_MODS' ), FILTER_VALIDATE_BOOLEAN ) ) {
 	if ( ! defined( 'DISALLOW_FILE_MODS' ) ) {
 		define( 'DISALLOW_FILE_MODS', true );
