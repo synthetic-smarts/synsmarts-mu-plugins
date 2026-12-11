@@ -87,15 +87,14 @@ if ( is_string( $synsmarts_s3_bucket ) && '' !== $synsmarts_s3_bucket ) {
 	}
 }
 
-// Immutable-image hardening (ADR-0005): image-served php-fpm pods run an
-// immutable image, so dashboard plugin/theme installs, updates, and the
-// file editor are disabled there — anything installed that way would vanish
-// on the next deploy; code changes go through the workspace and a deploy.
-// The platform sets SYNSMARTS_DISALLOW_FILE_MODS=true on exactly those
-// image-served containers; workspace-mounted workloads (cron, shell,
-// legacy workspace-served sites) leave it unset so installs there keep
-// working. define-if-not-defined on purpose: a site's own wp-config.php
-// definition wins over this default.
+// Immutable-image hardening (ADR-0005): an image-served App's code changes
+// go through the workspace and a deploy, so dashboard plugin/theme installs,
+// updates, the file editor and WordPress's background updater are disabled.
+// The platform sets SYNSMARTS_DISALLOW_FILE_MODS=true on its php-fpm, cron
+// and shell containers; legacy workspace-served sites leave it unset. WP-CLI
+// installs and updates ignore the constant and keep working in cron and the
+// shell (synsmarts#6281). define-if-not-defined on purpose: a site's own
+// wp-config.php definition wins over this default.
 if ( filter_var( getenv( 'SYNSMARTS_DISALLOW_FILE_MODS' ), FILTER_VALIDATE_BOOLEAN ) ) {
 	if ( ! defined( 'DISALLOW_FILE_MODS' ) ) {
 		define( 'DISALLOW_FILE_MODS', true );
