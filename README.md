@@ -10,6 +10,7 @@ bytes the platform ships; it exists so you can inspect, test, and verify them.
 |---|---|
 | `mu-plugins/00-synsmarts-s3-uploads.php` | Loads and configures [Human Made's S3-Uploads](https://github.com/humanmade/S3-Uploads) so `wp-content/uploads` is offloaded to your site's private, KMS-encrypted S3 media bucket. It only engages when the platform has provisioned that bucket, and it defines its `S3_UPLOADS_*` constants from the environment your site runs with — it never stores credentials. When the platform sets `SYNSMARTS_DISALLOW_FILE_MODS`, the same loader defines `DISALLOW_FILE_MODS`/`DISALLOW_FILE_EDIT`, because your production site runs from an immutable image — plugin and theme changes go through your workspace and a deploy, not the admin file editor. |
 | `mu-plugins/01-synsmarts-woocommerce-baskets.php` | Has WooCommerce read its baskets from the database. WooCommerce reads a basket from the object cache first, so a cache server that is away for a moment could show a shopper an old basket. The file takes the session's cache group, `wc_session_id`, out of the persistent cache. The second copy WooCommerce keeps with a signed-in shopper's account stays on, so signing in brings a basket back, and the file has that copy read from the database whenever WooCommerce merges it or saves a change to it. When the cache does not know a shopper's sign-in, the file looks for it in the database before WooCommerce ends his basket. |
+| `mu-plugins/02-synsmarts-woocommerce-errors.php` | Passes the errors in WooCommerce's own log, such as a payment plugin's failed payments, on to PHP's error log, so that the log search in Diagnostics finds them. It passes on the level error and above, each as one line with the name of the log it came from, and at most 20 in one request. The context a plugin logs beside its message stays in WooCommerce's log. |
 
 Must-use plugins load from `wp-content/mu-plugins/` on every request and have
 no activation step; WordPress core treats that directory as host-managed. The
@@ -22,12 +23,12 @@ into `web/app/mu-plugins/`, the copies that site loads.
 Every site image the platform builds carries the file
 `.synsmarts/shims/synsmarts-mu-plugins`. It names the tag of this repository that
 holds the files the build injected, byte for byte, for example
-`shim-0123456789abcdef`. The name is a digest of both files, so two images with
+`shim-0123456789abcdef`. The name is a digest of all the files, so two images with
 the same files name the same tag.
 
 The files live in the image your web servers run, and your shell and scheduled
 jobs work on your workspace, which holds your own code. A deploy from Git also
-copies the image's two files into your workspace, so you find them there too, but
+copies the image's files into your workspace, so you find them there too, but
 only the image shows what your web servers run. So the build also adds a page to
 the image, `synsmarts-shim-check.php`, that has a web server print that tag and
 the SHA-256 of the uploads loader your site loads. Run this command from your
